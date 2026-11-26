@@ -1,81 +1,217 @@
 # Lab 3 — Get started with Hugging Face
 
-**Học phần:** Deep Learning | **Nhóm:** 4
+**Deep Learning · Group 4 · Sentiment Analysis & Fine-tuning**
 
-Project đầy đủ gồm hai Exercise bắt buộc: (1) Sentiment Analysis bằng mô hình pretrained và (2) fine-tuning DistilBERT cho phân loại cảm xúc nhị phân trên IMDb. Phần EDA/PCA là nội dung bổ sung, không phải đầu vào của DistilBERT.
+![Python](https://img.shields.io/badge/Python-3.12-3776AB) ![Hugging Face](https://img.shields.io/badge/Hugging%20Face-Transformers-FFD21E) ![Model](https://img.shields.io/badge/Model-DistilBERT-2563EB) ![Dataset](https://img.shields.io/badge/Dataset-IMDb-0F766E)
 
-## Cấu trúc
+Dự án thực hành sử dụng mô hình pretrained trên Hugging Face và fine-tuning DistilBERT để phân loại cảm xúc của nhận xét phim IMDb thành **NEGATIVE** và **POSITIVE**.
+
+> **Kết quả nổi bật:** Accuracy 89% trên 200 mẫu test, F1-score Positive 90,18%. Đây là kết quả lịch sử đã lưu trong dự án, không phải một lần huấn luyện mới.
+
+## Mục lục
+
+- [1. Tổng quan và workflow](#1-tổng-quan-và-workflow)
+- [2. Dữ liệu và EDA/PCA](#2-dữ-liệu-và-edapca)
+- [3. Mô hình và huấn luyện](#3-mô-hình-và-huấn-luyện)
+- [4. Kết quả thực nghiệm](#4-kết-quả-thực-nghiệm)
+- [5. Cấu trúc dự án](#5-cấu-trúc-dự-án)
+- [6. Hướng dẫn chạy](#6-hướng-dẫn-chạy)
+- [7. Kết luận và tài liệu](#7-kết-luận-và-tài-liệu)
+
+## 1. Tổng quan và workflow
+
+|                    | Exercise 1                  | Exercise 2                   |
+| ------------------ | --------------------------- | ---------------------------- |
+| Mục tiêu           | Sử dụng mô hình có sẵn      | Fine-tuning cho IMDb         |
+| Checkpoint đầu vào | DistilBERT fine-tuned SST-2 | DistilBERT base uncased      |
+| Cập nhật trọng số  | Không                       | Có                           |
+| Đầu ra             | Nhãn và score               | Metrics, dự đoán, checkpoint |
+
+```mermaid
+flowchart TD
+    A[Lab 3 - Hugging Face] --> B[Exercise 1]
+    A --> C[Exercise 2]
+    B --> D[Pretrained SST-2 model]
+    D --> E[Tokenization]
+    E --> F[Inference - Softmax]
+    F --> G[Sentiment label and score]
+    C --> H[IMDb dataset]
+    H --> I[Clean and split data]
+    H --> J[EDA - TF-IDF - PCA]
+    I --> K[DistilBERT tokenizer]
+    K --> L[Trainer - Fine-tuning]
+    L --> M[Validation - Select checkpoint]
+    M --> N[Test evaluation]
+    N --> O[Metrics and saved model]
+```
+
+PCA là nhánh phân tích bổ sung, không phải đầu vào của mô hình DistilBERT.
+
+## 2. Dữ liệu và EDA/PCA
+
+**Dataset:** `stanfordnlp/imdb` — phân loại cảm xúc nhị phân.
+
+| Nhãn     |  Mã | Số mẫu train gốc | Tỷ lệ |
+| -------- | --: | ---------------: | ----: |
+| NEGATIVE |   0 |           12.500 |   50% |
+| POSITIVE |   1 |           12.500 |   50% |
+| Tổng     |     |           25.000 |  100% |
+
+### 2.1. Phân phối nhãn
+
+![Phân phối nhãn](class_distribution.png)
+
+Dữ liệu train gốc cân bằng giữa hai lớp. Theo `eda_summary_by_class.csv`, độ dài trung bình lần lượt là 228,49 và 234,49 từ; không có giá trị thiếu được ghi nhận.
+
+### 2.2. Phân phối độ dài review
+
+![Phân phối độ dài](review_length_distribution.png)
+
+Biểu đồ giúp khảo sát độ dài văn bản. Số từ trong EDA không đồng nhất với số token của DistilBERT.
+
+### 2.3. PCA
+
+![PCA](pca_visualization.png)
+
+| Thông số PCA               |                        Giá trị |
+| -------------------------- | -----------------------------: |
+| Số mẫu từ train            |            1.000 (500 mỗi lớp) |
+| Biểu diễn                  | TF-IDF, tối đa 1.000 đặc trưng |
+| PC1                        |             0,9781% phương sai |
+| PC2                        |             0,7144% phương sai |
+| Tổng phương sai giải thích |                        1,6925% |
+
+Hai thành phần chính chỉ giữ một phần nhỏ phương sai; không thể kết luận khả năng phân loại của DistilBERT từ biểu đồ PCA này.
+
+### 2.4. Chia dữ liệu fine-tuning
+
+| Tập        | Số mẫu cấu hình | Vai trò                     |
+| ---------- | --------------: | --------------------------- |
+| Train      |           1.000 | Cập nhật trọng số           |
+| Validation |             200 | Theo dõi và chọn checkpoint |
+| Test       |             200 | Đánh giá cuối               |
+
+Train/validation được lấy từ train gốc, test từ test gốc. Notebook hiện tại làm sạch HTML, kiểm tra trùng lặp và lấy mẫu cân bằng; không đồng nhất với lần chạy lịch sử.
+
+## 3. Mô hình và huấn luyện
+
+| Tham số                  | Giá trị mặc định                     |
+| ------------------------ | ------------------------------------ |
+| Model                    | `distilbert/distilbert-base-uncased` |
+| Epochs                   | 2                                    |
+| Batch size               | 8                                    |
+| Learning rate            | 2e-5                                 |
+| Weight decay             | 0.01                                 |
+| Max length               | 256 token                            |
+| Seed                     | 42                                   |
+| Optimizer / Loss         | AdamW / Cross-entropy                |
+| Chọn checkpoint hiện tại | Validation loss thấp nhất            |
+
+Tokenizer tạo `input_ids` và `attention_mask`; `DataCollatorWithPadding` thực hiện padding động. `Trainer` quản lý huấn luyện và đánh giá validation. Exercise 1 chỉ inference, sử dụng softmax và không cập nhật trọng số.
+
+## 4. Kết quả thực nghiệm
+
+Các biểu đồ dưới đây dựa trên `training_log.csv`, `best_val_loss.json` và `outputs/exercise2/` của lần chạy lịch sử A.
+
+### 4.1. Monitoring
+
+![Validation loss](assets/readme/validation_loss.png)
+
+![Validation accuracy](assets/readme/validation_accuracy.png)
+
+| Epoch | Validation loss | Validation accuracy |
+| ----: | --------------: | ------------------: |
+| **1** |    **0,283972** |           **90,5%** |
+|     2 |        0,299779 |               89,5% |
+
+Epoch 1 tốt hơn trên cả hai chỉ số. Lần chạy A chọn `checkpoint-125` theo validation accuracy. Chỉ có hai bản ghi validation; không đủ dữ liệu để kết luận chắc chắn về overfitting hoặc vẽ train loss lịch sử.
+
+### 4.2. Test metrics
+
+![Test metrics](assets/readme/test_metrics.png)
+
+| Metric    | NEGATIVE | POSITIVE | Macro average |
+| --------- | -------: | -------: | ------------: |
+| Precision |   88,51% |   89,38% |        88,94% |
+| Recall    |   86,52% |   90,99% |        88,75% |
+| F1-score  |   87,50% |   90,18% |        88,84% |
+| Support   |       89 |      111 |    200 (tổng) |
+
+**Accuracy: 89%** — 178 dự đoán đúng, 22 dự đoán sai.
+
+### 4.3. Confusion matrix
+
+![Confusion matrix](outputs/exercise2/confusion_matrix.png)
+
+| Nhãn thật / Dự đoán | NEGATIVE | POSITIVE |
+| ------------------- | -------: | -------: |
+| NEGATIVE            |   **77** |       12 |
+| POSITIVE            |       10 |  **101** |
+
+Mô hình nhận diện đúng 77 review tiêu cực và 101 review tích cực. Test lịch sử có 89 mẫu negative và 111 mẫu positive, không phải tập test cân bằng của notebook hiện tại.
+
+Xem [metrics JSON](outputs/exercise2/test_metrics.json), [classification report](outputs/exercise2/classification_report.txt) và [test predictions](outputs/exercise2/test_predictions.csv).
+
+## 5. Cấu trúc dự án
 
 ```text
 Lab3_DL_Group4-main/
-├── configs/default.json       # Cấu hình thực nghiệm
-├── data/README.md             # Nguồn dữ liệu và cách tải
-├── docs/                      # Đề bài, giải thích kỹ thuật, đối chiếu kết quả
+├── assets/readme/             # Biểu đồ tổng hợp cho README
+├── configs/default.json       # Tham số huấn luyện
+├── data/README.md             # Hướng dẫn dữ liệu
+├── docs/                      # Tài liệu kỹ thuật
 ├── notebooks/
-│   ├── practice_3.ipynb       # Notebook chính: toàn bộ bài theo thứ tự đề
 │   ├── 01_exercise1_sentiment.ipynb
 │   ├── 02_exercise2_finetuning.ipynb
-│   ├── README.md
-│   └── archive/              # Notebook gốc có output, chỉ tham khảo
-├── outputs/exercise2/         # Kết quả lịch sử (89%)
-├── reports/                   # Báo cáo Markdown, DOCX, HTML và các mục
-├── src/                       # Module data/model/train/evaluate/predict/...
-├── tests/                     # Unit test
-├── Lab3_EDA_PCA_fixed.ipynb    # Notebook EDA/PCA gốc
-├── main.py                    # Entry point huấn luyện bằng terminal
+│   └── README.md
+├── outputs/exercise2/         # Kết quả lịch sử A
+├── reports/                   # Báo cáo nhóm
+├── src/                       # Data, model, train, evaluate, predict...
+├── tests/                     # Unit tests
+├── Lab3_EDA_PCA_fixed.ipynb    # EDA/PCA độc lập
+├── main.py                    # Entry point
 ├── requirements.txt
-├── README.md
-└── ...                       # Biểu đồ, JSON, CSV, tài liệu gốc của nhóm
+└── README.md
 ```
 
-## 1. Cài đặt trên Windows / VS Code
+## 6. Hướng dẫn chạy
 
-Mở PowerShell tại thư mục gốc. Khuyến nghị Python 3.12, GPU nếu có; cần Internet để tải model và dataset lần đầu.
+### VS Code / Windows PowerShell
 
 ```powershell
 py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install --upgrade pip
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt ipykernel
 ```
 
-Mở `notebooks/practice_3.ipynb`, chọn kernel `.venv`, chạy từ trên xuống (Run All). Nếu cập nhật thư viện trong notebook, restart kernel rồi chạy lại. Có thể upload notebook độc lập lên Google Colab và chọn GPU.
+Mở notebook, chọn kernel `.venv` và Run All. Cần Internet để tải model và IMDb lần đầu; GPU được khuyến nghị.
 
-## 2. Workflow theo đề
+1. [Exercise 1 — Sentiment Analysis](notebooks/01_exercise1_sentiment.ipynb)
+2. [Exercise 2 — Fine-tuning](notebooks/02_exercise2_finetuning.ipynb)
 
-| Exercise | Các bước                                                                                                                              |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| 1        | Cài Transformers → tải pretrained sentiment model → tokenize câu → dự đoán cảm xúc                                                    |
-| 2        | Cài thư viện → IMDb (EDA/PCA và chia tập) → model/tokenizer → preprocess → TrainingArguments → Trainer và fine-tuning → đánh giá test |
+Hai notebook chạy độc lập. Exercise 2 mặc định `QUICK_TEST=False`, `RUN_TRAIN=True`. Kết quả mới được lưu trong `outputs/practice3_<RUN_ID>/`; Exercise 1 lưu trong `outputs/exercise1_<timestamp>/`.
 
-Notebook chính đã bao gồm cả hai Exercise, không cần chạy lại hai notebook riêng nếu đã hoàn thành nó. Mặc định `QUICK_TEST=False`, `RUN_TRAIN=True`; cấu hình 1.000/200/200 mẫu, 2 epoch, batch size 8, max length 256, learning rate 2e-5, seed 42. Xem [hướng dẫn notebook](notebooks/README.md).
-
-## 3. Đường chạy module (tùy chọn)
-
-Từ thư mục gốc, dùng Python của môi trường đã cài thư viện:
+### Chạy bằng terminal (tùy chọn)
 
 ```powershell
 .\.venv\Scripts\python.exe -m src.sentiment --text "I love this movie!"
 .\.venv\Scripts\python.exe main.py --config configs/default.json --output outputs/new_run
-.\.venv\Scripts\python.exe -m src.predict --checkpoint outputs/new_run/best_model --text "The film was excellent."
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-Lệnh cuối chỉ chạy sau khi có `best_model/`. Module gốc và notebook mới có khác biệt trong cách lấy mẫu và làm sạch dữ liệu; không gộp kết quả của hai đường chạy.
+Pipeline module và notebook có khác biệt trong chuẩn bị dữ liệu. Không ghép metric giữa các lần chạy. ZIP không chứa toàn bộ IMDb hoặc trọng số fine-tuned sẵn.
 
-## 4. Kết quả
+## 7. Kết luận và tài liệu
 
-- `outputs/exercise2/`: 89% accuracy từ thực nghiệm lịch sử A, được giữ nguyên cùng confusion matrix, prediction, classification report.
-- `notebooks/archive/practice_3_original.ipynb`: 86,5% accuracy từ thực nghiệm lịch sử B; giữ nguyên output.
-- Notebook: Sau khi chạy, kết quả được lưu ở `outputs/practice3_<timestamp>/` gồm cấu hình, EDA/PCA, data summary, history, loss curves, test metrics, classification report, confusion matrix, dự đoán và checkpoint.
-- Pipeline module xuất `outputs/new_run/` với dữ liệu chia tập, history, metrics, confusion matrix, predictions, run info và best model.
+Lab 3 minh họa hai cách sử dụng pretrained model: inference trực tiếp và fine-tuning cho miền dữ liệu IMDb. Kết quả lịch sử đạt 89% accuracy, nhưng cần huấn luyện lại để xác nhận kết quả của notebook hiện tại. PCA chỉ phục vụ khám phá dữ liệu.
 
-Xem [đối chiếu các lần chạy](docs/EXPERIMENTS.md). Không thay thế kết quả mới bằng số liệu lịch sử. Không có full dataset hay trọng số fine-tuned sẵn trong ZIP. Kiểm tra cấu trúc và cú pháp notebook, 6 unit test đạt; chưa chạy lại fine-tuning với Hugging Face.
-
-## 5. Tài liệu
-
-- [Cấu trúc dự án](docs/PROJECT_STRUCTURE.md)
-- [EDA/PCA lịch sử](docs/EDA_PCA.md)
+- [Đề bài](docs/ASSIGNMENT_LAB3.md)
+- [EDA/PCA](docs/EDA_PCA.md)
+- [Đối chiếu thực nghiệm](docs/EXPERIMENTS.md) — có tham chiếu notebook lịch sử không còn trong ZIP hiện tại.
 - [Báo cáo Lab 3](reports/Lab3_Report.md)
-- [Báo cáo DOCX gốc](reports/Lab3_Presentation.docx)
 - [Hugging Face — Fine-tuning](https://huggingface.co/docs/transformers/en/training#fine-tune-a-pretrained-model)
 - [Hugging Face — Sentiment Analysis](https://huggingface.co/blog/sentiment-analysis-python)
+
+---
+
+**Deep Learning — Group 4 | Lab 3**

@@ -91,7 +91,7 @@ Hai thành phần chính chỉ giữ một phần nhỏ phương sai; không th�
 | Validation |             200 | Theo dõi và chọn checkpoint |
 | Test       |             200 | Đánh giá cuối               |
 
-Train/validation được lấy từ train gốc, test từ test gốc. Notebook hiện tại làm sạch HTML, kiểm tra trùng lặp và lấy mẫu cân bằng; không đồng nhất với lần chạy lịch sử.
+Train/validation được lấy từ train gốc, test từ test gốc. Notebook hiện tại làm sạch văn bản, xử lí các thẻ HTML, kiểm tra trùng lặp và phân chia dữ liệu phục vụ huấn luyện.
 
 ## 3. Mô hình và huấn luyện
 
@@ -107,7 +107,14 @@ Train/validation được lấy từ train gốc, test từ test gốc. Notebook
 | Optimizer / Loss         | AdamW / Cross-entropy                |
 | Chọn checkpoint hiện tại | Validation loss thấp nhất            |
 
-Tokenizer tạo `input_ids` và `attention_mask`; `DataCollatorWithPadding` thực hiện padding động. `Trainer` quản lý huấn luyện và đánh giá validation. Exercise 1 chỉ inference, sử dụng softmax và không cập nhật trọng số.
+Tokenizer tạo `input_ids` và `attention_mask`; `DataCollatorWithPadding` thực hiện padding động. `Trainer` quản lý huấn luyện và đánh giá validation.
+
+Trong mỗi Batch, mô hình thực hiện Forward Propagation để đưa ra kết quả dự đoán. Sau đó, hàm Cross-entropy được sử dụng để tính toán sai số giữa kết quả dự đoán và nhãn thực tế.
+
+Tiếp theo, Backpropagation tính toán Gradient và AdamW cập nhật trọng số của mô hình nhằm giảm sai số.
+Quá trình này được lặp lại qua các Batch và Epoch.
+
+Đây chính là điểm khác biệt cốt lõi giữa `Exercise 1` và `Exercise 2`. `Exercise 1` chỉ sử dụng mô hình để dự đoán, còn `Exercise 2` thực sự thực hiện quá trình học và cập nhật trọng số.
 
 ## 4. Kết quả thực nghiệm
 
